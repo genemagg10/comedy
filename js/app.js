@@ -63,6 +63,7 @@ function sortComedians(comedians) {
 function renderGrid() {
   const grid = document.getElementById('comedianGrid');
   const empty = document.getElementById('emptyState');
+  const emptySub = document.getElementById('emptySub');
 
   let comedians = data.getComedians();
   if (searchQuery) {
@@ -73,6 +74,9 @@ function renderGrid() {
   if (comedians.length === 0) {
     grid.style.display = 'none';
     empty.style.display = 'flex';
+    emptySub.textContent = data.isAdmin()
+      ? "Start logging the comedy shows you've been to"
+      : "No shows have been logged yet";
     return;
   }
 
@@ -87,7 +91,6 @@ function renderGrid() {
 }
 
 function renderCard(comedian) {
-  const rank = currentSort === 'rating' ? '' : '';
   const venueText = comedian.venues.slice(0, 2).join(', ') + (comedian.venues.length > 2 ? ' +more' : '');
   const showWord = comedian.shows.length === 1 ? 'show' : 'shows';
 
@@ -130,8 +133,8 @@ function animateCount(id, target) {
   const el = document.getElementById(id);
   const current = parseInt(el.textContent) || 0;
   if (current === target) return;
-  const step = target > current ? 1 : -1;
   const steps = Math.min(Math.abs(target - current), 20);
+  if (steps === 0) { el.textContent = target; return; }
   const increment = (target - current) / steps;
   let val = current;
   let count = 0;
@@ -143,11 +146,14 @@ function animateCount(id, target) {
   }, 30);
 }
 
-// ── Add Show Modal ────────────────────────────────────────────────────────────
+// ── Add / Edit Show Modal ─────────────────────────────────────────────────────
 
 function openAddShowModal(prefillName = '') {
   const modal = document.getElementById('addShowModal');
   document.getElementById('addShowForm').reset();
+  document.getElementById('editingShowId').value = '';
+  document.getElementById('addShowTitle').textContent = 'Add a Show';
+  document.getElementById('addShowSubmit').textContent = 'Save Show';
   resetStars();
   document.getElementById('showDate').value = new Date().toISOString().split('T')[0];
   if (prefillName) {
@@ -155,6 +161,32 @@ function openAddShowModal(prefillName = '') {
     const existing = data.getComedians().find(c => c.name.toLowerCase() === prefillName.toLowerCase());
     if (existing && existing.headshot) document.getElementById('headshotUrl').value = existing.headshot;
   }
+  modal.classList.add('active');
+  setTimeout(() => document.getElementById('comedianName').focus(), 100);
+}
+
+function openEditShowModal(id) {
+  const show = data.getShow(id);
+  if (!show) return;
+  const modal = document.getElementById('addShowModal');
+  document.getElementById('addShowForm').reset();
+  document.getElementById('editingShowId').value = id;
+  document.getElementById('addShowTitle').textContent = 'Edit Show';
+  document.getElementById('addShowSubmit').textContent = 'Save Changes';
+
+  document.getElementById('comedianName').value = show.comedian || '';
+  document.getElementById('venueName').value = show.venue || '';
+  document.getElementById('showDate').value = show.date || '';
+  document.getElementById('headshotUrl').value = show.headshot || '';
+  document.getElementById('showNotes').value = show.notes || '';
+
+  selectedRating = show.rating || 0;
+  document.getElementById('ratingValue').value = selectedRating;
+  document.querySelectorAll('#starPicker .star').forEach(s => {
+    s.classList.toggle('selected', +s.dataset.value <= selectedRating);
+    s.classList.remove('hover');
+  });
+
   modal.classList.add('active');
   setTimeout(() => document.getElementById('comedianName').focus(), 100);
 }
@@ -171,22 +203,34 @@ function resetStars() {
 
 function handleAddShow(e) {
   e.preventDefault();
+  if (!data.isAdmin()) return;
+
   const rating = parseInt(document.getElementById('ratingValue').value);
   if (!rating) {
     showFormError('Please select a star rating.');
     return;
   }
-  data.addShow({
+
+  const payload = {
     comedian: document.getElementById('comedianName').value.trim(),
-    venue: document.getElementById('venueName').value.trim(),
-    date: document.getElementById('showDate').value,
+    venue:    document.getElementById('venueName').value.trim(),
+    date:     document.getElementById('showDate').value,
     rating,
     headshot: document.getElementById('headshotUrl').value.trim(),
-    notes: document.getElementById('showNotes').value.trim(),
-  });
+    notes:    document.getElementById('showNotes').value.trim(),
+  };
+
+  const editingId = document.getElementById('editingShowId').value;
+  if (editingId) {
+    data.updateShow(editingId, payload);
+  } else {
+    data.addShow(payload);
+  }
+
   closeAddShowModal();
   renderGrid();
   updateStats();
+  refreshAdminUi();
 }
 
 function showFormError(msg) {
@@ -214,14 +258,29 @@ function openComedianModal(name) {
   const avatarStyle = comedian.headshot ? 'style="display:none"' : '';
   const avatarHtml = `<div class="detail-avatar" ${avatarStyle} style="${comedian.headshot ? 'display:none;' : ''}background:${nameToColor(comedian.name)}">${getInitials(comedian.name)}</div>`;
 
-  const rowsHtml = comedian.shows.map(show => `
+  const isAdmin = data.isAdmin();
+  const adminColHeader = isAdmin ? '<th></th>' : '';
+
+  const rowsHtml = comedian.shows.map(show => {
+    const adminCell = isAdmin
+      ? `<td class="row-actions">
+           <button class="row-action-btn edit-show-btn" data-id="${show.id}" title="Edit show" aria-label="Edit show">✎</button>
+           <button class="row-action-btn delete-show-btn" data-id="${show.id}" title="Delete show" aria-label="Delete show">✕</button>
+         </td>`
+      : '';
+    return `
     <tr>
       <td data-label="Date">${formatDate(show.date)}</td>
       <td data-label="Venue">${escapeHtml(show.venue)}</td>
       <td data-label="Rating">${renderStarsHtml(show.rating, 'sm')}</td>
       <td data-label="Notes" class="notes-cell">${escapeHtml(show.notes || '—')}</td>
-      <td><button class="delete-show-btn" data-id="${show.id}" data-comedian="${escapeAttr(name)}" title="Delete show">✕</button></td>
-    </tr>`).join('');
+      ${adminCell}
+    </tr>`;
+  }).join('');
+
+  const addAnotherBtn = isAdmin
+    ? `<button class="btn-secondary add-another-btn" data-comedian="${escapeAttr(comedian.name)}">+ Add Another Show</button>`
+    : '';
 
   document.getElementById('comedianModalContent').innerHTML = `
     <div class="detail-hero">
@@ -239,35 +298,44 @@ function openComedianModal(name) {
         </div>
       </div>
     </div>
-    <div class="detail-actions">
-      <button class="btn-secondary add-another-btn" data-comedian="${escapeAttr(comedian.name)}">+ Add Another Show</button>
-    </div>
+    <div class="detail-actions">${addAnotherBtn}</div>
     <div class="shows-table-wrap">
       <table class="shows-table">
-        <thead><tr><th>Date</th><th>Venue</th><th>Rating</th><th>Notes</th><th></th></tr></thead>
+        <thead><tr><th>Date</th><th>Venue</th><th>Rating</th><th>Notes</th>${adminColHeader}</tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table>
     </div>`;
 
-  document.querySelectorAll('.delete-show-btn').forEach(btn => {
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      if (!confirm('Delete this show entry?')) return;
-      data.deleteShow(btn.dataset.id);
-      const remaining = data.getComedians().find(c => c.name === name);
-      if (remaining) openComedianModal(name);
-      else closeComedianModal();
-      renderGrid();
-      updateStats();
+  if (isAdmin) {
+    document.querySelectorAll('.delete-show-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!confirm('Delete this show entry?')) return;
+        data.deleteShow(btn.dataset.id);
+        const remaining = data.getComedians().find(c => c.name === name);
+        if (remaining) openComedianModal(name);
+        else closeComedianModal();
+        renderGrid();
+        updateStats();
+        refreshAdminUi();
+      });
     });
-  });
 
-  document.querySelectorAll('.add-another-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      closeComedianModal();
-      openAddShowModal(btn.dataset.comedian);
+    document.querySelectorAll('.edit-show-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        closeComedianModal();
+        openEditShowModal(btn.dataset.id);
+      });
     });
-  });
+
+    document.querySelectorAll('.add-another-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        closeComedianModal();
+        openAddShowModal(btn.dataset.comedian);
+      });
+    });
+  }
 
   document.getElementById('comedianModal').classList.add('active');
 }
@@ -327,6 +395,109 @@ function initStarPicker() {
   });
 }
 
+// ── Admin UI ──────────────────────────────────────────────────────────────────
+
+function refreshAdminUi() {
+  const isAdmin = data.isAdmin();
+  document.body.classList.toggle('is-admin', isAdmin);
+
+  const banner = document.getElementById('adminBanner');
+  banner.hidden = !isAdmin;
+
+  const lockBtn = document.getElementById('adminToggle');
+  lockBtn.textContent = isAdmin ? '🔓' : '🔒';
+  lockBtn.title = isAdmin ? 'Admin mode — click to manage' : 'Admin login';
+
+  if (isAdmin) {
+    const status = document.getElementById('adminChangeStatus');
+    if (data.hasUnpublishedChanges()) {
+      status.textContent = 'unpublished changes — export to publish';
+      status.classList.add('has-changes');
+    } else {
+      status.textContent = 'in sync with entries.json';
+      status.classList.remove('has-changes');
+    }
+  }
+}
+
+function openAdminModal() {
+  document.getElementById('adminError').style.display = 'none';
+  document.getElementById('adminPassword').value = '';
+  document.getElementById('adminModal').classList.add('active');
+  setTimeout(() => document.getElementById('adminPassword').focus(), 100);
+}
+
+function closeAdminModal() {
+  document.getElementById('adminModal').classList.remove('active');
+}
+
+function handleAdminLogin(e) {
+  e.preventDefault();
+  const pwd = document.getElementById('adminPassword').value;
+  if (data.login(pwd)) {
+    closeAdminModal();
+    refreshAdminUi();
+    renderGrid();
+    updateStats();
+  } else {
+    const err = document.getElementById('adminError');
+    err.style.display = 'block';
+  }
+}
+
+function handleLogout() {
+  data.logout();
+  refreshAdminUi();
+  renderGrid();
+  updateStats();
+}
+
+function handleExportEntries() {
+  const json = data.exportJson();
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'entries.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ── Marquee ───────────────────────────────────────────────────────────────────
+// Ensure track width is at least 2× viewport so the -50% loop has no gap on
+// wide screens. Speed stays roughly constant by scaling animation duration
+// with the duplicated track width.
+
+function initMarquee() {
+  const track = document.getElementById('marqueeTrack');
+  if (!track) return;
+  const baseHtml = track.innerHTML;
+  const PIXELS_PER_SECOND = 60;
+
+  const fill = () => {
+    // Always add pairs so the two halves of the track match for the -50% loop.
+    track.innerHTML = baseHtml.repeat(2);
+    let copies = 2;
+    while (track.scrollWidth < window.innerWidth * 2.2 && copies < 24) {
+      track.innerHTML += baseHtml.repeat(2);
+      copies += 2;
+    }
+    const halfWidth = track.scrollWidth / 2;
+    const duration = Math.max(12, halfWidth / PIXELS_PER_SECOND);
+    track.style.animationDuration = duration + 's';
+  };
+
+  fill();
+
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(fill, 200);
+  });
+}
+
 // ── Event listeners ───────────────────────────────────────────────────────────
 
 function setupListeners() {
@@ -347,6 +518,7 @@ function setupListeners() {
   // Close modals
   document.getElementById('closeAddShow').addEventListener('click', closeAddShowModal);
   document.getElementById('closeComedianModal').addEventListener('click', closeComedianModal);
+  document.getElementById('closeAdminModal').addEventListener('click', closeAdminModal);
 
   // Overlay click to close
   document.getElementById('addShowModal').addEventListener('click', e => {
@@ -355,10 +527,17 @@ function setupListeners() {
   document.getElementById('comedianModal').addEventListener('click', e => {
     if (e.target === e.currentTarget) closeComedianModal();
   });
+  document.getElementById('adminModal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeAdminModal();
+  });
 
   // Escape key
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeAddShowModal(); closeComedianModal(); }
+    if (e.key === 'Escape') {
+      closeAddShowModal();
+      closeComedianModal();
+      closeAdminModal();
+    }
   });
 
   // Form submit
@@ -369,14 +548,32 @@ function setupListeners() {
     searchQuery = e.target.value;
     renderGrid();
   });
+
+  // Admin
+  document.getElementById('adminToggle').addEventListener('click', () => {
+    if (data.isAdmin()) {
+      // already logged in — open admin actions menu (just confirm logout for now)
+      if (confirm('You are in admin mode.\n\nClick OK to log out, Cancel to stay.')) {
+        handleLogout();
+      }
+    } else {
+      openAdminModal();
+    }
+  });
+  document.getElementById('adminLoginForm').addEventListener('submit', handleAdminLogin);
+  document.getElementById('logoutBtn').addEventListener('click', handleLogout);
+  document.getElementById('exportEntriesBtn').addEventListener('click', handleExportEntries);
 }
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 
-function init() {
+async function init() {
   setupListeners();
   initStarPicker();
   initAutocomplete();
+  initMarquee();
+  await data.loadInitial();
+  refreshAdminUi();
   renderGrid();
   updateStats();
 }

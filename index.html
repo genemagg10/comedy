@@ -13,11 +13,7 @@
 
   <!-- Marquee ticker -->
   <div class="marquee-bar" aria-hidden="true">
-    <div class="marquee-track">
-      <span>LIVE COMEDY</span><span class="mdot">✦</span>
-      <span>YOUR VAULT</span><span class="mdot">✦</span>
-      <span>EVERY SHOW</span><span class="mdot">✦</span>
-      <span>EVERY LAUGH</span><span class="mdot">✦</span>
+    <div class="marquee-track" id="marqueeTrack">
       <span>LIVE COMEDY</span><span class="mdot">✦</span>
       <span>YOUR VAULT</span><span class="mdot">✦</span>
       <span>EVERY SHOW</span><span class="mdot">✦</span>
@@ -36,6 +32,18 @@
     </div>
   </header>
 
+  <!-- Admin status banner (only visible when logged in) -->
+  <div class="admin-banner" id="adminBanner" hidden>
+    <span class="admin-banner-text">
+      <span class="admin-dot"></span>
+      Admin mode &middot; <span id="adminChangeStatus">no unpublished changes</span>
+    </span>
+    <div class="admin-banner-actions">
+      <button class="btn-link" id="exportEntriesBtn">⬇ Export entries.json</button>
+      <button class="btn-link" id="logoutBtn">Log out</button>
+    </div>
+  </div>
+
   <!-- Controls bar -->
   <div class="controls-bar">
     <nav class="sort-nav">
@@ -49,7 +57,8 @@
         <span class="search-icon">&#x2315;</span>
         <input type="search" id="searchInput" placeholder="Search comedians…" autocomplete="off">
       </div>
-      <button class="btn-add" id="openAddShow">+ Add Show</button>
+      <button class="btn-add admin-only" id="openAddShow">+ Add Show</button>
+      <button class="btn-lock" id="adminToggle" aria-label="Admin login" title="Admin login">🔒</button>
     </div>
   </div>
 
@@ -78,18 +87,20 @@
     <div class="empty-state" id="emptyState">
       <div class="empty-mic">🎤</div>
       <h2 class="empty-title">The stage is empty</h2>
-      <p class="empty-sub">Start logging the comedy shows you've been to</p>
-      <button class="btn-add" id="openAddShowEmpty">+ Add Your First Show</button>
+      <p class="empty-sub" id="emptySub">No shows have been logged yet</p>
+      <button class="btn-add admin-only" id="openAddShowEmpty">+ Add Your First Show</button>
     </div>
   </main>
 
-  <!-- ── Add Show Modal ─────────────────────────────────────────────── -->
+  <!-- ── Add / Edit Show Modal ──────────────────────────────────────── -->
   <div class="modal-overlay" id="addShowModal" role="dialog" aria-modal="true" aria-label="Add a show">
     <div class="modal">
       <button class="modal-close" id="closeAddShow" aria-label="Close">✕</button>
-      <h2 class="modal-title">Add a Show</h2>
+      <h2 class="modal-title" id="addShowTitle">Add a Show</h2>
 
       <form id="addShowForm" novalidate>
+        <input type="hidden" id="editingShowId" value="">
+
         <div class="form-group">
           <label for="comedianName">Comedian</label>
           <div class="input-wrap">
@@ -132,7 +143,7 @@
           <textarea id="showNotes" rows="3" placeholder="What made this show memorable?"></textarea>
         </div>
 
-        <button type="submit" class="btn-submit">Save Show</button>
+        <button type="submit" class="btn-submit" id="addShowSubmit">Save Show</button>
       </form>
     </div>
   </div>
@@ -142,6 +153,23 @@
     <div class="modal modal--wide">
       <button class="modal-close" id="closeComedianModal" aria-label="Close">✕</button>
       <div id="comedianModalContent"></div>
+    </div>
+  </div>
+
+  <!-- ── Admin Login Modal ──────────────────────────────────────────── -->
+  <div class="modal-overlay" id="adminModal" role="dialog" aria-modal="true" aria-label="Admin login">
+    <div class="modal modal--narrow">
+      <button class="modal-close" id="closeAdminModal" aria-label="Close">✕</button>
+      <h2 class="modal-title">Admin Login</h2>
+      <p class="admin-modal-sub">Enter the password to add, edit, or delete entries.</p>
+      <form id="adminLoginForm" novalidate>
+        <div class="form-group">
+          <label for="adminPassword">Password</label>
+          <input type="password" id="adminPassword" autocomplete="current-password" required>
+        </div>
+        <p class="form-error" id="adminError" style="display:none">Wrong password</p>
+        <button type="submit" class="btn-submit">Unlock</button>
+      </form>
     </div>
   </div>
 
